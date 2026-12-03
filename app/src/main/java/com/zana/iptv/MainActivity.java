@@ -1,34 +1,815 @@
-name: ZANA IPTV Android Build
+package com.zana.iptv;
 
-on:
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
+import android.app.Activity;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.LoadControl;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.PlayerView;
 
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+public class MainActivity extends Activity {
+    private static final int GOLD = Color.rgb(214, 173, 69);
+    private static int BG = Color.rgb(10, 12, 18);
+    private static int PANEL = Color.rgb(25, 29, 39);
+    private static int ROW = Color.rgb(35, 40, 52);
+    private static int TEXT = Color.WHITE;
+    private static int MUTED = Color.LTGRAY;
+    private static final int FILE_REQUEST = 4102;
+    private static final String PREFS = "zana_iptv_settings";
 
-      - name: Build APK
-        run: gradle assembleDebug
+    private ExoPlayer player;
+    private PlayerView playerView;
+    private LinearLayout root, topPanel, pageContainer, body, leftPanel, channelList;
+    private LinearLayout playerPanel, inputHolder;
+    private TextView status, nowPlaying, playerFooter, clockText;
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+    private final Runnable clockTick = new Runnable() {
+        @Override public void run() {
+            if (clockText != null) {
+                clockText.setText(new SimpleDateFormat("HH:mm  •  dd/MM/yyyy", Locale.getDefault()).format(new Date()));
+                clockText.setVisibility(getPreferences().getBoolean("show_clock", true) ? View.VISIBLE : View.GONE);
+            }
+            clockHandler.postDelayed(this, 30000L);
+        }
+    };
+    private EditText playlistUrl, xtreamServer, xtreamUser, xtreamPass, searchBox;
+    private Spinner groupSpinner;
+    private Button m3uUrlTab, m3uFileTab, xtreamTab;
+    private String inputMode = "url";
+    private boolean fullScreen = false;
+    private boolean favoriteMode = false;
+    private int retryCount = 0;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ArrayList<Channel> channels = new ArrayList<>();
+    private final ArrayList<Channel> favorites = new ArrayList<>();
+    private final ArrayList<String> groups = new ArrayList<>();
+    private final Map<String, String> categoryNames = new HashMap<>();
+    private String selectedGroup = "All channels";
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ZANA-IPTV-APK
-          path: app/build/outputs/apk/debug/*.apk
+    private static class Channel {
+        final String name, url, group;
+        Channel(String name, String url, String group) {
+            this.name = name;
+            this.url = url;
+            this.group = group == null || group.trim().isEmpty() ? "Other" : group.trim();
+        }
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        LoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15000, 50000, 1500, 3000)
+                .build();
+        player = new ExoPlayer.Builder(this).setLoadControl(loadControl).build();
+        player.addListener(new Player.Listener() {
+            @Override public void onPlayerError(PlaybackException error) {
+                if (retryCount < 3) {
+                    retryCount++;
+                    setStatus("Stream interrupted. Reconnecting (" + retryCount + "/3)...");
+                    handler.postDelayed(() -> {
+                        if (player != null && player.getCurrentMediaItem() != null) {
+                            player.prepare();
+                            player.play();
+                        }
+                    }, retryCount * 2000L);
+                } else {
+                    setStatus("This stream is unavailable. Check the playlist or provider.");
+                }
+            }
+            @Override public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY) {
+                    retryCount = 0;
+                }
+            }
+        });
+        applySavedThemeColors();
+        buildScreen();
+        loadSavedSettings();
+    }
+
+    private void applySavedThemeColors() {
+        boolean light = getPreferences().getBoolean("light_theme", false);
+        if (light) {
+            BG = Color.rgb(242, 243, 246);
+            PANEL = Color.rgb(255, 255, 255);
+            ROW = Color.rgb(226, 229, 235);
+            TEXT = Color.rgb(28, 30, 35);
+            MUTED = Color.rgb(90, 95, 105);
+        } else {
+            BG = Color.rgb(10, 12, 18);
+            PANEL = Color.rgb(25, 29, 39);
+            ROW = Color.rgb(35, 40, 52);
+            TEXT = Color.WHITE;
+            MUTED = Color.LTGRAY;
+        }
+    }
+
+    private TextView text(String value, int size, int color) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        return t;
+    }
+
+    private Button button(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(12);
+        b.setTextColor(TEXT);
+        b.setAllCaps(false);
+        b.setFocusable(true);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ROW));
+        return b;
+    }
+
+    private EditText edit(String hint, int type) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setTextSize(13);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTED);
+        e.setHint(hint);
+        e.setInputType(type);
+        e.setPadding(dp(10), 0, dp(10), 0);
+        e.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        return e;
+    }
+
+    private void buildScreen() {
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(8), dp(14), dp(8));
+        root.setBackgroundColor(BG);
+        setContentView(root);
+
+        topPanel = new LinearLayout(this);
+        topPanel.setOrientation(LinearLayout.HORIZONTAL);
+        topPanel.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(topPanel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
+        TextView title = text("▶  ZANA IPTV", 25, GOLD);
+        title.setTypeface(null, Typeface.BOLD);
+        topPanel.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        clockText = text("", 13, GOLD);
+        clockText.setGravity(Gravity.CENTER);
+        topPanel.addView(clockText);
+        clockHandler.post(clockTick);
+
+        pageContainer = new LinearLayout(this);
+        pageContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        pageParams.topMargin = dp(6);
+        root.addView(pageContainer, pageParams);
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER);
+        nav.setPadding(0, dp(5), 0, 0);
+        root.addView(nav, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
+        String[] labels = {"⌂\nHOME", "▣\nLIVE TV", "🎞\nMOVIES", "▤\nSERIES", "+\nADD PLAYLIST", "⚙\nSETTINGS"};
+        String[] pages = {"home", "live", "movies", "series", "add", "settings"};
+        for (int i = 0; i < labels.length; i++) {
+            final String page = pages[i];
+            Button b = button(labels[i]);
+            b.setTextSize(11);
+            b.setGravity(Gravity.CENTER);
+            nav.addView(b, new LinearLayout.LayoutParams(0, dp(52), 1));
+            b.setOnClickListener(v -> showPage(page));
+        }
+
+        // Build playlist controls once; they are shown only on the Add Playlist page.
+        m3uUrlTab = button("M3U LINK");
+        m3uFileTab = button("M3U FILE");
+        xtreamTab = button("XTREAM CODES");
+        inputHolder = new LinearLayout(this);
+        inputHolder.setOrientation(LinearLayout.VERTICAL);
+        status = text("Choose a playlist method to load your channels.", 12, MUTED);
+        playlistUrl = edit("Paste M3U / M3U8 playlist URL", InputType.TYPE_TEXT_VARIATION_URI);
+        buildUrlInputs();
+        showPage("home");
+    }
+
+    private void showPage(String page) {
+        pageContainer.removeAllViews();
+        if (page.equals("home")) {
+            LinearLayout hero = new LinearLayout(this);
+            hero.setOrientation(LinearLayout.VERTICAL);
+            hero.setGravity(Gravity.CENTER);
+            hero.setBackgroundColor(PANEL);
+            TextView logo = text("♛  ZANA", 40, GOLD);
+            logo.setGravity(Gravity.CENTER);
+            logo.setTypeface(null, Typeface.BOLD);
+            hero.addView(logo, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(90)));
+            TextView sub = text("IPTV   •   PREMIUM ENTERTAINMENT", 16, TEXT);
+            sub.setGravity(Gravity.CENTER);
+            hero.addView(sub);
+            TextView hint = text("Choose a section from the menu below", 13, MUTED);
+            hint.setGravity(Gravity.CENTER);
+            hero.addView(hint);
+            pageContainer.addView(hero, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else if (page.equals("add")) {
+            TextView heading = text("ADD PLAYLIST", 22, GOLD);
+            heading.setTypeface(null, Typeface.BOLD);
+            pageContainer.addView(heading, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+            LinearLayout tabs = new LinearLayout(this);
+            tabs.setOrientation(LinearLayout.HORIZONTAL);
+            tabs.addView(m3uUrlTab, new LinearLayout.LayoutParams(0, dp(44), 1));
+            tabs.addView(m3uFileTab, new LinearLayout.LayoutParams(0, dp(44), 1));
+            tabs.addView(xtreamTab, new LinearLayout.LayoutParams(0, dp(44), 1));
+            pageContainer.addView(tabs);
+            m3uUrlTab.setOnClickListener(v -> showInputMode("url"));
+            m3uFileTab.setOnClickListener(v -> showInputMode("file"));
+            xtreamTab.setOnClickListener(v -> showInputMode("xtream"));
+            pageContainer.addView(inputHolder, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            pageContainer.addView(status, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+            showInputMode(inputMode);
+        } else if (page.equals("live")) {
+            buildLivePage();
+        } else if (page.equals("settings")) {
+            buildSettingsPage();
+        } else {
+            TextView heading = text(page.equals("movies") ? "MOVIES" : "SERIES", 24, GOLD);
+            heading.setTypeface(null, Typeface.BOLD);
+            heading.setGravity(Gravity.CENTER);
+            pageContainer.addView(heading, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(65)));
+            TextView message = text("This section is separate from Live TV. Connect an Xtream playlist that provides VOD data to populate it.", 15, MUTED);
+            message.setGravity(Gravity.CENTER);
+            message.setPadding(dp(30), dp(10), dp(30), dp(10));
+            pageContainer.addView(message, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        }
+    }
+
+
+
+    private void buildSettingsPage() {
+        TextView heading = text("SETTINGS  /  ڕێکخستنەکان", 23, GOLD);
+        heading.setTypeface(null, Typeface.BOLD);
+        pageContainer.addView(heading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(8), dp(16), dp(8));
+        row.setBackgroundColor(PANEL);
+        pageContainer.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66)));
+
+        TextView label = text("پیشاندانی کاتژمێر و بەروار لە سەرەوەی ئەپ", 15, TEXT);
+        row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        Switch clockSwitch = new Switch(this);
+        clockSwitch.setText("ON / OFF");
+        clockSwitch.setTextColor(GOLD);
+        boolean showClock = getPreferences().getBoolean("show_clock", true);
+        clockSwitch.setChecked(showClock);
+        row.addView(clockSwitch);
+        clockSwitch.setOnCheckedChangeListener((button, checked) -> {
+            getPreferences().edit().putBoolean("show_clock", checked).apply();
+            if (clockText != null) clockText.setVisibility(checked ? View.VISIBLE : View.GONE);
+        });
+
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        themeRow.setGravity(Gravity.CENTER_VERTICAL);
+        themeRow.setPadding(dp(16), dp(8), dp(16), dp(8));
+        themeRow.setBackgroundColor(PANEL);
+        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(66));
+        themeParams.topMargin = dp(10);
+        pageContainer.addView(themeRow, themeParams);
+
+        TextView themeLabel = text("شێوازی ڕەنگی ئەپ  /  Light - Dark", 15, TEXT);
+        themeRow.addView(themeLabel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        Switch themeSwitch = new Switch(this);
+        themeSwitch.setText("LIGHT");
+        themeSwitch.setTextColor(GOLD);
+        themeSwitch.setChecked(getPreferences().getBoolean("light_theme", false));
+        themeRow.addView(themeSwitch);
+        themeSwitch.setOnCheckedChangeListener((button, checked) -> {
+            getPreferences().edit().putBoolean("light_theme", checked).apply();
+            recreate();
+        });
+
+        TextView note = text("کاتژمێر بە شێوەی 24 کاتژمێر نیشان دەدرێت. دەتوانیت لێرە پیشاندانی بکوژێنیتەوە یان بیکەیتەوە.", 13, MUTED);
+        note.setGravity(Gravity.TOP | Gravity.START);
+        note.setPadding(dp(4), dp(18), dp(4), dp(4));
+        pageContainer.addView(note, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(80)));
+    }
+
+    private void buildLivePage() {
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        pageContainer.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        leftPanel = new LinearLayout(this);
+        leftPanel.setOrientation(LinearLayout.VERTICAL);
+        leftPanel.setPadding(dp(6), dp(4), dp(6), dp(4));
+        leftPanel.setBackgroundColor(PANEL);
+        body.addView(leftPanel, new LinearLayout.LayoutParams(dp(255),
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView channelTitle = text("LIVE CHANNELS", 16, GOLD);
+        leftPanel.addView(channelTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        searchBox = edit("Search channels...", InputType.TYPE_CLASS_TEXT);
+        leftPanel.addView(searchBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        groupSpinner = new Spinner(this);
+        leftPanel.addView(groupSpinner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        groupSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position >= 0 && position < groups.size()) {
+                    selectedGroup = groups.get(position);
+                    refreshChannels();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        ArrayAdapter<String> groupAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, groups);
+        groupAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        groupSpinner.setAdapter(groupAdapter);
+        Button favoritesButton = button("☆  FAVORITES");
+        leftPanel.addView(favoritesButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        favoritesButton.setOnClickListener(v -> {
+            favoriteMode = !favoriteMode;
+            favoritesButton.setText(favoriteMode ? "★  ALL CHANNELS" : "☆  FAVORITES");
+            refreshChannels();
+        });
+        ScrollView scroll = new ScrollView(this);
+        channelList = new LinearLayout(this);
+        channelList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(channelList);
+        leftPanel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        searchBox.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refreshChannels(); }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
+        playerPanel = new LinearLayout(this);
+        playerPanel.setOrientation(LinearLayout.VERTICAL);
+        playerPanel.setBackgroundColor(Color.BLACK);
+        LinearLayout.LayoutParams playerParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        playerParams.leftMargin = dp(8);
+        body.addView(playerPanel, playerParams);
+        nowPlaying = text("Select a channel to play", 13, GOLD);
+        playerPanel.addView(nowPlaying, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        playerView = new PlayerView(this);
+        playerView.setPlayer(player);
+        playerView.setUseController(true);
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        playerView.setBackgroundColor(Color.BLACK);
+        playerPanel.addView(playerView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        playerFooter = text("ZANA IPTV  |  Premium Entertainment", 11, GOLD);
+        playerPanel.addView(playerFooter, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
+        refreshChannels();
+    }
+
+    private void buildUrlInputs() {
+        inputHolder.removeAllViews();
+        playlistUrl = edit("Paste M3U / M3U8 playlist URL", InputType.TYPE_TEXT_VARIATION_URI);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(playlistUrl, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button load = button("LOAD");
+        load.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        load.setTextColor(Color.BLACK);
+        row.addView(load, new LinearLayout.LayoutParams(dp(92), dp(48)));
+        inputHolder.addView(row);
+        load.setOnClickListener(v -> {
+            String url = playlistUrl.getText().toString().trim();
+            if (url.isEmpty()) { setStatus("Enter your M3U URL."); return; }
+            getPreferences().edit().putString("m3u_url", url).apply();
+            loadM3uFromUrl(url);
+        });
+    }
+
+    private void buildFileInputs() {
+        inputHolder.removeAllViews();
+        TextView info = text("Select an M3U or M3U8 file from your device.", 13, TEXT);
+        inputHolder.addView(info);
+        Button choose = button("CHOOSE PLAYLIST FILE");
+        choose.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        choose.setTextColor(Color.BLACK);
+        inputHolder.addView(choose, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        choose.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.setType("*/*");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(intent, FILE_REQUEST);
+        });
+    }
+
+    private void buildXtreamInputs() {
+        inputHolder.removeAllViews();
+        xtreamServer = edit("Server URL (http://example.com:8080)", InputType.TYPE_TEXT_VARIATION_URI);
+        xtreamUser = edit("Username", InputType.TYPE_CLASS_TEXT);
+        xtreamPass = edit("Password", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        inputHolder.addView(xtreamServer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        inputHolder.addView(xtreamUser, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        inputHolder.addView(xtreamPass, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        Button connect = button("CONNECT XTREAM");
+        connect.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        connect.setTextColor(Color.BLACK);
+        inputHolder.addView(connect, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        connect.setOnClickListener(v -> {
+            String server = xtreamServer.getText().toString().trim();
+            String user = xtreamUser.getText().toString().trim();
+            String pass = xtreamPass.getText().toString().trim();
+            if (server.isEmpty() || user.isEmpty() || pass.isEmpty()) {
+                setStatus("Enter server URL, username and password.");
+                return;
+            }
+            getPreferences().edit().putString("xt_server", server)
+                    .putString("xt_user", user).putString("xt_pass", pass).apply();
+            loadXtream(server, user, pass);
+        });
+    }
+
+    private void showInputMode(String mode) {
+        inputMode = mode;
+        m3uUrlTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                mode.equals("url") ? GOLD : ROW));
+        m3uFileTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                mode.equals("file") ? GOLD : ROW));
+        xtreamTab.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                mode.equals("xtream") ? GOLD : ROW));
+        m3uUrlTab.setTextColor(mode.equals("url") ? Color.BLACK : Color.WHITE);
+        m3uFileTab.setTextColor(mode.equals("file") ? Color.BLACK : Color.WHITE);
+        xtreamTab.setTextColor(mode.equals("xtream") ? Color.BLACK : Color.WHITE);
+        if (mode.equals("url")) buildUrlInputs();
+        else if (mode.equals("file")) buildFileInputs();
+        else buildXtreamInputs();
+    }
+
+    private SharedPreferences getPreferences() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
+    private void loadSavedSettings() {
+        SharedPreferences p = getPreferences();
+        if (p.contains("m3u_url") && playlistUrl != null) playlistUrl.setText(p.getString("m3u_url", ""));
+    }
+
+    private void setStatus(String message) {
+        if (status != null) status.setText(message);
+    }
+
+    private void loadM3uFromUrl(String address) {
+        setStatus("Loading M3U playlist...");
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(address).openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setRequestProperty("User-Agent", "ZANA IPTV Android");
+                ArrayList<Channel> loaded = parseM3u(connection.getInputStream());
+                runOnUiThread(() -> applyChannels(loaded, "M3U URL"));
+            } catch (Exception e) {
+                runOnUiThread(() -> setStatus("Unable to load playlist. Check URL and internet."));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private ArrayList<Channel> parseM3u(InputStream stream) throws Exception {
+        ArrayList<Channel> loaded = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            String line, name = "Channel", group = "Other";
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("#EXTINF")) {
+                    int comma = line.lastIndexOf(',');
+                    name = comma >= 0 ? line.substring(comma + 1).trim() : "Channel";
+                    group = "Other";
+                    int g = line.indexOf("group-title=\"");
+                    if (g >= 0) {
+                        int start = g + 13;
+                        int end = line.indexOf('"', start);
+                        if (end > start) group = line.substring(start, end);
+                    }
+                    int tvg = line.indexOf("tvg-name=\"");
+                    if (tvg >= 0) {
+                        int start = tvg + 10;
+                        int end = line.indexOf('"', start);
+                        if (end > start) name = line.substring(start, end);
+                    }
+                } else if (!line.isEmpty() && !line.startsWith("#")) {
+                    loaded.add(new Channel(name, line, group));
+                    name = "Channel";
+                    group = "Other";
+                }
+            }
+        }
+        return loaded;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_REQUEST && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            setStatus("Reading playlist file...");
+            executor.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new Exception("File cannot be opened");
+                    ArrayList<Channel> loaded = parseM3u(in);
+                    runOnUiThread(() -> applyChannels(loaded, "M3U file"));
+                } catch (Exception e) {
+                    runOnUiThread(() -> setStatus("Could not read this playlist file."));
+                }
+            });
+        }
+    }
+
+    private void loadXtream(String server, String user, String pass) {
+        setStatus("Connecting to Xtream Codes...");
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String base = server.replaceAll("/+$", "");
+                String credentials = "?username=" + URLEncoder.encode(user, "UTF-8")
+                        + "&password=" + URLEncoder.encode(pass, "UTF-8");
+                String categoriesApi = base + "/player_api.php" + credentials + "&action=get_live_categories";
+                HttpURLConnection categoriesConnection = (HttpURLConnection) new URL(categoriesApi).openConnection();
+                categoriesConnection.setConnectTimeout(15000);
+                categoriesConnection.setReadTimeout(20000);
+                try (BufferedReader categoryReader = new BufferedReader(new InputStreamReader(
+                        categoriesConnection.getInputStream(), StandardCharsets.UTF_8))) {
+                    StringBuilder categoryJson = new StringBuilder();
+                    String categoryLine;
+                    while ((categoryLine = categoryReader.readLine()) != null) categoryJson.append(categoryLine);
+                    JSONArray categoryArray = new JSONArray(categoryJson.toString());
+                    synchronized (categoryNames) {
+                        categoryNames.clear();
+                        for (int c = 0; c < categoryArray.length(); c++) {
+                            JSONObject category = categoryArray.getJSONObject(c);
+                            categoryNames.put(category.optString("category_id", ""),
+                                    category.optString("category_name", "Live TV"));
+                        }
+                    }
+                } finally {
+                    categoriesConnection.disconnect();
+                }
+                String api = base + "/player_api.php" + credentials + "&action=get_live_streams";
+                connection = (HttpURLConnection) new URL(api).openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setRequestProperty("User-Agent", "ZANA IPTV Android");
+                StringBuilder json = new StringBuilder();
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) json.append(line);
+                }
+                JSONArray array = new JSONArray(json.toString());
+                ArrayList<Channel> loaded = new ArrayList<>();
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject item = array.getJSONObject(i);
+                    String id = item.optString("stream_id", "");
+                    String name = item.optString("name", "Channel " + (i + 1));
+                    String catId = item.optString("category_id", "");
+                    String group;
+                    synchronized (categoryNames) { group = categoryNames.containsKey(catId) ? categoryNames.get(catId) : "Live TV"; }
+                    String ext = item.optString("container_extension", "ts");
+                    if (ext.isEmpty()) ext = "ts";
+                    if (!id.isEmpty()) {
+                        String streamUrl = base + "/live/" + URLEncoder.encode(user, "UTF-8")
+                                + "/" + URLEncoder.encode(pass, "UTF-8") + "/" + id + "." + ext;
+                        loaded.add(new Channel(name, streamUrl, group));
+                    }
+                }
+                runOnUiThread(() -> applyChannels(loaded, "Xtream Codes"));
+            } catch (Exception e) {
+                runOnUiThread(() -> setStatus("Xtream connection failed. Check your details/provider."));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void applyChannels(ArrayList<Channel> loaded, String source) {
+        channels.clear();
+        channels.addAll(loaded);
+        favoriteMode = false;
+        groups.clear();
+        groups.add("All channels");
+        LinkedHashSet<String> distinct = new LinkedHashSet<>();
+        for (Channel c : channels) distinct.add(c.group);
+        groups.addAll(distinct);
+        selectedGroup = "All channels";
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, groups);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        if (groupSpinner != null) groupSpinner.setAdapter(adapter);
+        refreshChannels();
+        setStatus(loaded.size() + " channels loaded from " + source + ".");
+        if (loaded.isEmpty()) setStatus("No channels found. Check your playlist/provider.");
+    }
+
+    private void refreshChannels() {
+        if (channelList == null) return;
+        channelList.removeAllViews();
+        String query = searchBox == null ? "" : searchBox.getText().toString().toLowerCase();
+        ArrayList<Channel> source = favoriteMode ? favorites : channels;
+        int shown = 0;
+        for (Channel c : source) {
+            if (!c.name.toLowerCase().contains(query)) continue;
+            if (!favoriteMode && !"All channels".equals(selectedGroup) && !c.group.equals(selectedGroup)) continue;
+            final Channel selected = c;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(5), 0, dp(3), 0);
+            row.setBackgroundColor(ROW);
+            TextView name = text(c.name, 12, TEXT);
+            row.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
+            Button star = button(favorites.contains(c) ? "★" : "☆");
+            star.setTextColor(GOLD);
+            star.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ROW));
+            row.addView(star, new LinearLayout.LayoutParams(dp(42), dp(44)));
+            star.setOnClickListener(v -> {
+                if (favorites.contains(selected)) favorites.remove(selected);
+                else favorites.add(selected);
+                refreshChannels();
+            });
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setOnClickListener(v -> play(selected));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            rowParams.bottomMargin = dp(2);
+            channelList.addView(row, rowParams);
+            shown++;
+        }
+        if (shown == 0) {
+            TextView empty = text("No channels to show", 12, MUTED);
+            channelList.addView(empty);
+        }
+    }
+
+    private void play(Channel channel) {
+        retryCount = 0;
+        try {
+            player.setMediaItem(MediaItem.fromUri(channel.url));
+            player.prepare();
+            player.play();
+            nowPlaying.setText("NOW PLAYING: " + channel.name);
+            setStatus("Playing: " + channel.name);
+        } catch (Exception e) {
+            setStatus("Could not play this channel.");
+        }
+    }
+
+    private void enterFullScreen() {
+        if (fullScreen) return;
+        fullScreen = true;
+        topPanel.setVisibility(View.GONE);
+        leftPanel.setVisibility(View.GONE);
+        nowPlaying.setVisibility(View.GONE);
+        playerFooter.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bodyParams = (LinearLayout.LayoutParams) body.getLayoutParams();
+        bodyParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        bodyParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        bodyParams.weight = 0;
+        body.setLayoutParams(bodyParams);
+        LinearLayout.LayoutParams playerParams = (LinearLayout.LayoutParams) playerPanel.getLayoutParams();
+        playerParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        playerParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        playerParams.weight = 1;
+        playerParams.leftMargin = 0;
+        playerPanel.setLayoutParams(playerParams);
+        root.setPadding(0, 0, 0, 0);
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private void exitFullScreen() {
+        if (!fullScreen) return;
+        fullScreen = false;
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        root.setPadding(dp(12), dp(8), dp(12), dp(8));
+        topPanel.setVisibility(View.VISIBLE);
+        leftPanel.setVisibility(View.VISIBLE);
+        nowPlaying.setVisibility(View.VISIBLE);
+        playerFooter.setVisibility(View.VISIBLE);
+        LinearLayout.LayoutParams bodyParams = (LinearLayout.LayoutParams) body.getLayoutParams();
+        bodyParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        bodyParams.height = 0;
+        bodyParams.weight = 1;
+        body.setLayoutParams(bodyParams);
+        LinearLayout.LayoutParams playerParams = (LinearLayout.LayoutParams) playerPanel.getLayoutParams();
+        playerParams.width = 0;
+        playerParams.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        playerParams.weight = 1;
+        playerParams.leftMargin = dp(8);
+        playerPanel.setLayoutParams(playerParams);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (fullScreen) {
+            exitFullScreen();
+        } else if (player != null && player.isPlaying()) {
+            player.pause();
+            super.onBackPressed();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (player != null) player.pause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        clockHandler.removeCallbacks(clockTick);
+        handler.removeCallbacksAndMessages(null);
+        executor.shutdownNow();
+        if (player != null) player.release();
+        super.onDestroy();
+    }
+}
