@@ -697,6 +697,9 @@ public class MainActivity extends Activity {
             row.setPadding(dp(5), 0, dp(3), 0);
             row.setBackgroundColor(ROW);
             TextView name = text(c.name, 12, TEXT);
+            name.setClickable(true);
+            name.setFocusable(true);
+            name.setOnClickListener(v -> play(selected));
             row.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
             Button star = button(favorites.contains(c) ? "★" : "☆");
             star.setTextColor(GOLD);
