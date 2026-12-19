@@ -249,6 +249,7 @@ public class MainActivity extends Activity {
     private void showPage(String page) {
         pageContainer.removeAllViews();
         if (topPanel != null && !fullScreen) topPanel.setVisibility(page.equals("home") ? View.GONE : View.VISIBLE);
+        if (root != null) root.setBackgroundColor(page.equals("home") ? Color.BLACK : BG);
         if (page.equals("home")) {
             buildHomePage();
             return;
@@ -420,7 +421,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("OK", null).show();
     }
 
-    private void buildHomePage() {
+    private void buildHomePageClassic() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         pageContainer.addView(wrap, new LinearLayout.LayoutParams(
@@ -558,6 +559,114 @@ public class MainActivity extends Activity {
         addActionButton(actions, "🔗  M3U URL", () -> openPlaylist("url"));
         addActionButton(actions, "🗄  Xtream Codes", () -> openPlaylist("xtream"));
         addActionButton(actions, "ℹ  About", () -> showAbout());
+    }
+
+    private static final int IMG_W = 1672, IMG_H = 941;
+
+    private void addSpot(FrameLayout box, ArrayList<View> spots, ArrayList<int[]> rects,
+                         int x1, int y1, int x2, int y2, Runnable action) {
+        View v = new View(this);
+        v.setFocusable(true);
+        v.setClickable(true);
+        v.setBackground(focusBg(rounded(Color.TRANSPARENT, 0, 10), 10));
+        v.setOnClickListener(vv -> action.run());
+        box.addView(v, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        spots.add(v);
+        rects.add(new int[]{x1, y1, x2, y2});
+    }
+
+    private void buildHomePage() {
+        final int res = getResources().getIdentifier("home_bg", "drawable", getPackageName());
+        if (res == 0) { buildHomePageClassic(); return; }
+        final ArrayList<View> spots = new ArrayList<>();
+        final ArrayList<int[]> rects = new ArrayList<>();
+        final ImageView bg = new ImageView(this);
+        bg.setScaleType(ImageView.ScaleType.FIT_XY);
+        bg.setImageResource(res);
+
+        final TextView timeView = text("", 14, Color.WHITE);
+        timeView.setTypeface(null, Typeface.BOLD);
+        timeView.setGravity(Gravity.CENTER);
+        final TextView dateView = text("", 9, Color.WHITE);
+        dateView.setGravity(Gravity.CENTER);
+        final LinearLayout clockCover = new LinearLayout(this);
+        clockCover.setOrientation(LinearLayout.VERTICAL);
+        clockCover.setGravity(Gravity.CENTER);
+        clockCover.setBackgroundColor(Color.BLACK);
+        clockCover.addView(timeView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        clockCover.addView(dateView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final float[] lastScale = new float[]{0f};
+
+        final FrameLayout box = new FrameLayout(this) {
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                int w = r - l, h = b - t;
+                float sc = Math.min(w / (float) IMG_W, h / (float) IMG_H);
+                int iw = (int) (IMG_W * sc), ih = (int) (IMG_H * sc);
+                int ox = (w - iw) / 2, oy = (h - ih) / 2;
+                bg.layout(ox, oy, ox + iw, oy + ih);
+                for (int i = 0; i < spots.size(); i++) {
+                    int[] q = rects.get(i);
+                    spots.get(i).layout(ox + (int) (q[0] * sc), oy + (int) (q[1] * sc),
+                            ox + (int) (q[2] * sc), oy + (int) (q[3] * sc));
+                }
+                clockCover.layout(ox + (int) (1518 * sc), oy + (int) (26 * sc),
+                        ox + (int) (1656 * sc), oy + (int) (98 * sc));
+                if (Math.abs(lastScale[0] - sc) > 0.001f) {
+                    lastScale[0] = sc;
+                    final float fsc = sc;
+                    post(() -> {
+                        timeView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30 * fsc);
+                        dateView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 17 * fsc);
+                    });
+                }
+            }
+        };
+        box.setBackgroundColor(Color.BLACK);
+        box.addView(bg, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        box.addView(clockCover, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Header icons
+        addSpot(box, spots, rects, 1165, 22, 1240, 98, () -> openSearch());
+        addSpot(box, spots, rects, 1300, 22, 1375, 98, () -> showPage("settings"));
+        addSpot(box, spots, rects, 1425, 22, 1495, 98, () -> Toast.makeText(this, "No notifications", Toast.LENGTH_SHORT).show());
+        // Left menu
+        addSpot(box, spots, rects, 5, 163, 291, 238, () -> showPage("home"));
+        addSpot(box, spots, rects, 5, 250, 291, 322, () -> { favoriteMode = false; showPage("live"); });
+        addSpot(box, spots, rects, 5, 325, 291, 397, () -> showPage("movies"));
+        addSpot(box, spots, rects, 5, 400, 291, 472, () -> showPage("series"));
+        addSpot(box, spots, rects, 5, 475, 291, 547, () -> { favoriteMode = true; showPage("live"); });
+        addSpot(box, spots, rects, 5, 549, 291, 620, () -> Toast.makeText(this, "Recent: coming soon", Toast.LENGTH_SHORT).show());
+        addSpot(box, spots, rects, 5, 623, 291, 695, () -> openSearch());
+        addSpot(box, spots, rects, 5, 697, 291, 768, () -> showPage("add"));
+        addSpot(box, spots, rects, 5, 770, 291, 840, () -> showPage("settings"));
+        // Big tiles
+        addSpot(box, spots, rects, 320, 543, 634, 758, () -> { favoriteMode = false; showPage("live"); });
+        addSpot(box, spots, rects, 658, 543, 971, 758, () -> showPage("movies"));
+        addSpot(box, spots, rects, 995, 543, 1308, 758, () -> showPage("series"));
+        addSpot(box, spots, rects, 1332, 543, 1644, 758, () -> { favoriteMode = true; showPage("live"); });
+        // Bottom buttons
+        addSpot(box, spots, rects, 320, 788, 632, 888, () -> openPlaylist("file"));
+        addSpot(box, spots, rects, 657, 788, 970, 888, () -> openPlaylist("url"));
+        addSpot(box, spots, rects, 995, 788, 1308, 888, () -> openPlaylist("xtream"));
+        addSpot(box, spots, rects, 1332, 788, 1644, 888, () -> showAbout());
+
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (!box.isAttachedToWindow()) return;
+            Date now = new Date();
+            boolean show = getPreferences().getBoolean("show_clock", true);
+            timeView.setText(show ? new SimpleDateFormat("HH:mm", Locale.ENGLISH).format(now) : "");
+            dateView.setText(show ? new SimpleDateFormat("EEE, MMM d", Locale.ENGLISH).format(now) : "");
+            clockHandler.postDelayed(tick[0], 15000L);
+        };
+        box.post(tick[0]);
+        pageContainer.addView(box, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void buildSettingsPage() {
