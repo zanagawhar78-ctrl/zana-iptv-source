@@ -508,12 +508,13 @@ public class MainActivity extends Activity {
         leftPanel.setBackgroundColor(PANEL);
         body.addView(leftPanel, new LinearLayout.LayoutParams(dp(235),
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        TextView channelTitle = text("LIVE CHANNELS", 16, GOLD);
-        leftPanel.addView(channelTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
+        TextView channelTitle = text("LIVE CHANNELS", 9, GOLD);
+        leftPanel.addView(channelTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(14)));
         searchBox = edit("Search channels...", InputType.TYPE_CLASS_TEXT);
-        leftPanel.addView(searchBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        searchBox.setTextSize(9);
+        leftPanel.addView(searchBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
         groupSpinner = new Spinner(this);
-        leftPanel.addView(groupSpinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        leftPanel.addView(groupSpinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
         groupSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (position >= 0 && position < groups.size()) {
@@ -898,15 +899,16 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(5), 0, dp(3), 0);
             row.setBackgroundColor(ROW);
-            TextView name = text(c.name, 12, TEXT);
+            TextView name = text(c.name, 11, TEXT);
             name.setClickable(true);
             name.setFocusable(true);
             name.setOnClickListener(v -> play(selected));
-            row.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
+            row.addView(name, new LinearLayout.LayoutParams(0, dp(34), 1));
             Button star = button(favorites.contains(c) ? "★" : "☆");
             star.setTextColor(GOLD);
+            star.setPadding(0, 0, 0, 0);
             star.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ROW));
-            row.addView(star, new LinearLayout.LayoutParams(dp(42), dp(44)));
+            row.addView(star, new LinearLayout.LayoutParams(dp(34), dp(30)));
             star.setOnClickListener(v -> {
                 if (favorites.contains(selected)) favorites.remove(selected);
                 else favorites.add(selected);
@@ -916,8 +918,7 @@ public class MainActivity extends Activity {
             row.setFocusable(true);
             row.setClickable(true);
             row.setOnClickListener(v -> play(selected));
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
             rowParams.bottomMargin = dp(2);
             channelList.addView(row, rowParams);
             shown++;
