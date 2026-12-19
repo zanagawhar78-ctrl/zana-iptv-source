@@ -19,6 +19,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -59,6 +60,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "zana_iptv_settings";
 
     private ExoPlayer player;
+    private Channel currentChannel;
     private PlayerView playerView;
     private LinearLayout root, topPanel, pageContainer, body, leftPanel, channelList;
     private LinearLayout playerPanel, inputHolder, nav;
@@ -424,7 +426,7 @@ public class MainActivity extends Activity {
         playerPanel.addView(nowPlaying, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
         playerView = new PlayerView(this);
-        playerView.setPlayer(player);
+        playerView.setPlayer(createControllerPlayer());
         playerView.setUseController(true);
         playerView.setFullscreenButtonClickListener(isFs -> {
             if (fullScreen) exitFullScreen(); else enterFullScreen();
@@ -800,6 +802,7 @@ public class MainActivity extends Activity {
 
     private void play(Channel channel) {
         retryCount = 0;
+        currentChannel = channel;
         nowPlaying.setText("LOADING: " + channel.name);
 
         Toast.makeText(this, "Channel selected: " + channel.name,
@@ -826,6 +829,46 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Playback error: " + error,
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    private Player createControllerPlayer() {
+        return new ForwardingPlayer(player) {
+            @Override public Player.Commands getAvailableCommands() {
+                return super.getAvailableCommands().buildUpon()
+                        .add(Player.COMMAND_SEEK_TO_NEXT)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS).build();
+            }
+            @Override public boolean isCommandAvailable(int command) {
+                if (command == Player.COMMAND_SEEK_TO_NEXT || command == Player.COMMAND_SEEK_TO_PREVIOUS) return true;
+                return super.isCommandAvailable(command);
+            }
+            @Override public void seekToNext() { playRelative(1); }
+            @Override public void seekToPrevious() { playRelative(-1); }
+            @Override public void seekToNextMediaItem() { playRelative(1); }
+            @Override public void seekToPreviousMediaItem() { playRelative(-1); }
+        };
+    }
+
+    private ArrayList<Channel> visibleChannels() {
+        String query = searchBox == null ? "" : searchBox.getText().toString().toLowerCase();
+        ArrayList<Channel> src = favoriteMode ? favorites : channels;
+        ArrayList<Channel> out = new ArrayList<>();
+        for (Channel c : src) {
+            if (!c.name.toLowerCase().contains(query)) continue;
+            if (!favoriteMode && !"All channels".equals(selectedGroup) && !c.group.equals(selectedGroup)) continue;
+            out.add(c);
+        }
+        return out;
+    }
+
+    private void playRelative(int delta) {
+        runOnUiThread(() -> {
+            ArrayList<Channel> list = visibleChannels();
+            if (list.isEmpty()) return;
+            int idx = currentChannel == null ? -1 : list.indexOf(currentChannel);
+            int next = idx < 0 ? 0 : (idx + delta + list.size()) % list.size();
+            play(list.get(next));
+        });
     }
 
     private void enterFullScreen() {
