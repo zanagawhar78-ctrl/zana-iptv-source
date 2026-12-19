@@ -193,18 +193,17 @@ public class MainActivity extends Activity {
     private void buildScreen() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(8), dp(14), dp(8));
+        root.setPadding(dp(8), dp(4), dp(8), dp(4));
         root.setBackgroundColor(BG);
         setContentView(root);
 
         topPanel = new LinearLayout(this);
         topPanel.setOrientation(LinearLayout.HORIZONTAL);
         topPanel.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(topPanel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
-        TextView title = text("▶  ZANA IPTV", 25, GOLD);
+        root.addView(topPanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        TextView title = text("▶  ZANA IPTV", 18, GOLD);
         title.setTypeface(null, Typeface.BOLD);
-        topPanel.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        topPanel.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         clockText = text("", 13, GOLD);
         clockText.setGravity(Gravity.CENTER);
         topPanel.addView(clockText);
@@ -214,23 +213,24 @@ public class MainActivity extends Activity {
         pageContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams pageParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        pageParams.topMargin = dp(6);
+        pageParams.topMargin = dp(2);
         root.addView(pageContainer, pageParams);
 
         nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER);
-        nav.setPadding(0, dp(5), 0, 0);
-        root.addView(nav, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
+        nav.setPadding(dp(8), 0, dp(8), 0);
+        topPanel.addView(nav, 1, new LinearLayout.LayoutParams(0, dp(40), 1));
         String[] labels = {"⌂\nHOME", "▣\nLIVE TV", "🎞\nMOVIES", "▤\nSERIES", "+\nADD PLAYLIST", "⚙\nSETTINGS"};
         String[] pages = {"home", "live", "movies", "series", "add", "settings"};
         for (int i = 0; i < labels.length; i++) {
             final String page = pages[i];
-            Button b = button(labels[i]);
+            Button b = button(labels[i].replace("\n", " "));
             b.setTextSize(11);
+            b.setPadding(0, 0, 0, 0);
+            b.setMaxLines(1);
             b.setGravity(Gravity.CENTER);
-            nav.addView(b, new LinearLayout.LayoutParams(0, dp(52), 1));
+            nav.addView(b, new LinearLayout.LayoutParams(0, dp(36), 1));
             b.setOnClickListener(v -> showPage(page));
         }
 
@@ -372,17 +372,14 @@ public class MainActivity extends Activity {
         leftPanel.setOrientation(LinearLayout.VERTICAL);
         leftPanel.setPadding(dp(6), dp(4), dp(6), dp(4));
         leftPanel.setBackgroundColor(PANEL);
-        body.addView(leftPanel, new LinearLayout.LayoutParams(dp(255),
+        body.addView(leftPanel, new LinearLayout.LayoutParams(dp(235),
                 ViewGroup.LayoutParams.MATCH_PARENT));
         TextView channelTitle = text("LIVE CHANNELS", 16, GOLD);
-        leftPanel.addView(channelTitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
+        leftPanel.addView(channelTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
         searchBox = edit("Search channels...", InputType.TYPE_CLASS_TEXT);
-        leftPanel.addView(searchBox, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        leftPanel.addView(searchBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
         groupSpinner = new Spinner(this);
-        leftPanel.addView(groupSpinner, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        leftPanel.addView(groupSpinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
         groupSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (position >= 0 && position < groups.size()) {
@@ -397,8 +394,7 @@ public class MainActivity extends Activity {
         groupAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         groupSpinner.setAdapter(groupAdapter);
         Button favoritesButton = button("☆  FAVORITES");
-        leftPanel.addView(favoritesButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        leftPanel.addView(favoritesButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
         favoritesButton.setOnClickListener(v -> {
             favoriteMode = !favoriteMode;
             favoritesButton.setText(favoriteMode ? "★  ALL CHANNELS" : "☆  FAVORITES");
@@ -422,9 +418,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 1);
         playerParams.leftMargin = dp(8);
         body.addView(playerPanel, playerParams);
-        nowPlaying = text("Select a channel to play", 13, GOLD);
-        playerPanel.addView(nowPlaying, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        nowPlaying = text("Select a channel to play", 12, GOLD);
+        playerPanel.addView(nowPlaying, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)));
         playerView = new PlayerView(this);
         playerView.setPlayer(createControllerPlayer());
         playerView.setUseController(true);
@@ -436,6 +431,7 @@ public class MainActivity extends Activity {
         playerPanel.addView(playerView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         playerFooter = text("ZANA IPTV  |  Premium Entertainment", 11, GOLD);
+        playerFooter.setVisibility(View.GONE);
         playerPanel.addView(playerFooter, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
         refreshChannels();
@@ -906,13 +902,13 @@ public class MainActivity extends Activity {
         if (!fullScreen) return;
         fullScreen = false;
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
-        root.setPadding(dp(12), dp(8), dp(12), dp(8));
+        root.setPadding(dp(8), dp(4), dp(8), dp(4));
         topPanel.setVisibility(View.VISIBLE);
         nav.setVisibility(View.VISIBLE);
-        ((LinearLayout.LayoutParams) pageContainer.getLayoutParams()).topMargin = dp(6);
+        ((LinearLayout.LayoutParams) pageContainer.getLayoutParams()).topMargin = dp(2);
         leftPanel.setVisibility(View.VISIBLE);
         nowPlaying.setVisibility(View.VISIBLE);
-        playerFooter.setVisibility(View.VISIBLE);
+        playerFooter.setVisibility(View.GONE);
         LinearLayout.LayoutParams bodyParams = (LinearLayout.LayoutParams) body.getLayoutParams();
         bodyParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
         bodyParams.height = 0;
