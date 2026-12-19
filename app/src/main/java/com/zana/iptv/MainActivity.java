@@ -248,6 +248,7 @@ public class MainActivity extends Activity {
 
     private void showPage(String page) {
         pageContainer.removeAllViews();
+        if (topPanel != null && !fullScreen) topPanel.setVisibility(page.equals("home") ? View.GONE : View.VISIBLE);
         if (page.equals("home")) {
             buildHomePage();
             return;
@@ -370,73 +371,193 @@ public class MainActivity extends Activity {
         if (searchBox != null) searchBox.setText(query);
     }
 
+    private LinearLayout.LayoutParams menuLp2() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28));
+        p.bottomMargin = dp(2);
+        return p;
+    }
+
+    private TextView headerIcon(String icon, Runnable action) {
+        TextView t = text(icon, 17, GOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), 0, dp(10), 0);
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setBackground(focusBg(rounded(Color.TRANSPARENT, 0, 8), 8));
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    private void addActionButton(LinearLayout row, String label, Runnable action) {
+        TextView b = text(label, 12, TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setFocusable(true);
+        b.setClickable(true);
+        b.setBackground(focusBg(rounded(PANEL, Color.argb(160, 214, 173, 69), 10), 10));
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        row.addView(b, lp);
+    }
+
+    private void openSearch() {
+        favoriteMode = false;
+        showPage("live");
+        if (searchBox != null) searchBox.requestFocus();
+    }
+
+    private void openPlaylist(String mode) {
+        showPage("add");
+        showInputMode(mode);
+    }
+
+    private void showAbout() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("ZANA IPTV")
+                .setMessage("Version 1.0  -  Live TV, Movies and Series")
+                .setPositiveButton("OK", null).show();
+    }
+
     private void buildHomePage() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         pageContainer.addView(wrap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // ---------- Header ----------
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), 0, dp(4), 0);
+        TextView logo = text("♛  ZANA IPTV", 20, GOLD);
+        logo.setTypeface(null, Typeface.BOLD);
+        header.addView(logo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        header.addView(headerIcon("🔍", () -> openSearch()), ip);
+        header.addView(headerIcon("⚙", () -> showPage("settings")), ip);
+        header.addView(headerIcon("🔔", () -> Toast.makeText(this, "No notifications", Toast.LENGTH_SHORT).show()), ip);
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.argb(120, 214, 173, 69));
+        LinearLayout.LayoutParams dv = new LinearLayout.LayoutParams(dp(1), dp(24));
+        dv.leftMargin = dp(6);
+        dv.rightMargin = dp(8);
+        header.addView(divider, dv);
+        LinearLayout clockBox = new LinearLayout(this);
+        clockBox.setOrientation(LinearLayout.VERTICAL);
+        clockBox.setGravity(Gravity.CENTER);
+        final TextView homeTime = text("", 14, TEXT);
+        homeTime.setTypeface(null, Typeface.BOLD);
+        homeTime.setGravity(Gravity.CENTER);
+        final TextView homeDate = text("", 9, MUTED);
+        homeDate.setGravity(Gravity.CENTER);
+        clockBox.addView(homeTime);
+        clockBox.addView(homeDate);
+        clockBox.setVisibility(getPreferences().getBoolean("show_clock", true) ? View.VISIBLE : View.GONE);
+        header.addView(clockBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (!homeTime.isAttachedToWindow()) return;
+            Date now = new Date();
+            homeTime.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(now));
+            homeDate.setText(new SimpleDateFormat("EEE, dd MMM", Locale.getDefault()).format(now));
+            clockHandler.postDelayed(tick[0], 30000L);
+        };
+        clockBox.post(tick[0]);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        hp.bottomMargin = dp(4);
+        wrap.addView(header, hp);
+
+        // ---------- Main ----------
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.HORIZONTAL);
         wrap.addView(main, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        final EditText search = edit("Search across Live TV, Movies and Series...", InputType.TYPE_CLASS_TEXT);
-        search.setBackground(rounded(PANEL, GOLD, 18));
-        search.setPadding(dp(16), 0, dp(16), 0);
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setOnEditorActionListener((v, actionId, event) -> {
-            goSearch(search.getText().toString().trim());
-            return true;
-        });
-
+        // Left menu
         LinearLayout menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(dp(6), dp(6), dp(6), dp(6));
-        menu.setBackground(rounded(PANEL, Color.argb(110, 214, 173, 69), 12));
-        main.addView(menu, new LinearLayout.LayoutParams(dp(125), ViewGroup.LayoutParams.WRAP_CONTENT));
-        menu.addView(menuItem("🏠  Home", true, () -> showPage("home")), menuLp());
-        menu.addView(menuItem("📥  Import", false, () -> showPage("add")), menuLp());
-        menu.addView(menuItem("🔍  Search", false, () -> search.requestFocus()), menuLp());
-        menu.addView(menuItem("⚙  Settings", false, () -> showPage("settings")), menuLp());
-        menu.addView(menuItem("ℹ  About", false, () -> new android.app.AlertDialog.Builder(this)
-                .setTitle("ZANA IPTV")
-                .setMessage("Version 1.0  -  Live TV, Movies and Series")
-                .setPositiveButton("OK", null).show()), menuLp());
-        menu.addView(menuItem("🚪  Exit", false, () -> finish()), menuLp());
+        ScrollView menuScroll = new ScrollView(this);
+        menuScroll.setVerticalScrollBarEnabled(false);
+        menuScroll.setBackground(rounded(PANEL, Color.argb(110, 214, 173, 69), 12));
+        menuScroll.addView(menu);
+        main.addView(menuScroll, new LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.MATCH_PARENT));
+        menu.addView(menuItem("🏠  Home", true, () -> showPage("home")), menuLp2());
+        menu.addView(menuItem("📺  Live TV", false, () -> { favoriteMode = false; showPage("live"); }), menuLp2());
+        menu.addView(menuItem("🎬  Movies", false, () -> showPage("movies")), menuLp2());
+        menu.addView(menuItem("🎞  Series", false, () -> showPage("series")), menuLp2());
+        menu.addView(menuItem("⭐  Favorites", false, () -> { favoriteMode = true; showPage("live"); }), menuLp2());
+        menu.addView(menuItem("🕘  Recent", false, () -> Toast.makeText(this, "Recent: coming soon", Toast.LENGTH_SHORT).show()), menuLp2());
+        menu.addView(menuItem("🔍  Search", false, () -> openSearch()), menuLp2());
+        menu.addView(menuItem("📋  Playlist", false, () -> showPage("add")), menuLp2());
+        menu.addView(menuItem("⚙  Settings", false, () -> showPage("settings")), menuLp2());
 
+        // Right side
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
         rp.leftMargin = dp(8);
         main.addView(right, rp);
-        right.addView(search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
 
+        // Banner (put your own image at app/src/main/res/drawable/banner.jpg)
+        FrameLayout banner = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable bannerBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.rgb(20, 15, 6), Color.rgb(85, 63, 16), Color.rgb(20, 15, 6)});
+        bannerBg.setCornerRadius(dp(14));
+        bannerBg.setStroke(dp(1), GOLD);
+        banner.setBackground(bannerBg);
+        banner.setClipToOutline(true);
+        int bannerRes = getResources().getIdentifier("banner", "drawable", getPackageName());
+        if (bannerRes != 0) {
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setImageResource(bannerRes);
+            banner.addView(img, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            LinearLayout bt = new LinearLayout(this);
+            bt.setOrientation(LinearLayout.VERTICAL);
+            bt.setGravity(Gravity.CENTER);
+            TextView crown = text("♛", 20, GOLD);
+            crown.setGravity(Gravity.CENTER);
+            bt.addView(crown);
+            TextView bTitle = text("ZANA IPTV", 28, GOLD);
+            bTitle.setTypeface(null, Typeface.BOLD);
+            bTitle.setGravity(Gravity.CENTER);
+            bt.addView(bTitle);
+            TextView bSub = text("Enjoy Your Favorite Channels Anytime ...", 12, Color.WHITE);
+            bSub.setGravity(Gravity.CENTER);
+            bt.addView(bSub);
+            banner.addView(bt, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        right.addView(banner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.15f));
+
+        // Big tiles
         LinearLayout tiles = new LinearLayout(this);
         tiles.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        tp.topMargin = dp(10);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        tp.topMargin = dp(8);
         right.addView(tiles, tp);
         addHomeTile(tiles, "📺", "Live TV", () -> { favoriteMode = false; showPage("live"); });
         addHomeTile(tiles, "🎬", "Movies", () -> showPage("movies"));
         addHomeTile(tiles, "🎞", "Series", () -> showPage("series"));
         addHomeTile(tiles, "⭐", "Favorites", () -> { favoriteMode = true; showPage("live"); });
 
-        LinearLayout footer = new LinearLayout(this);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.CENTER_VERTICAL);
-        footer.setPadding(dp(12), 0, dp(12), 0);
-        footer.setBackground(rounded(PANEL, Color.argb(110, 214, 173, 69), 10));
-        TextView brand = text("📺  ZANA IPTV   |   Enjoy Your Entertainment", 12, GOLD);
-        footer.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        TextView set = text("⚙  Settings", 12, TEXT);
-        set.setFocusable(true);
-        set.setClickable(true);
-        set.setOnClickListener(v -> showPage("settings"));
-        footer.addView(set, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
-        fp.topMargin = dp(6);
-        wrap.addView(footer, fp);
+        // Bottom action buttons
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        ap.topMargin = dp(8);
+        right.addView(actions, ap);
+        addActionButton(actions, "📄  M3U File", () -> openPlaylist("file"));
+        addActionButton(actions, "🔗  M3U URL", () -> openPlaylist("url"));
+        addActionButton(actions, "🗄  Xtream Codes", () -> openPlaylist("xtream"));
+        addActionButton(actions, "ℹ  About", () -> showAbout());
     }
 
     private void buildSettingsPage() {
