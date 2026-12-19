@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private ExoPlayer player;
     private PlayerView playerView;
     private LinearLayout root, topPanel, pageContainer, body, leftPanel, channelList;
-    private LinearLayout playerPanel, inputHolder;
+    private LinearLayout playerPanel, inputHolder, nav;
     private TextView status, nowPlaying, playerFooter, clockText;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
@@ -90,6 +90,8 @@ public class MainActivity extends Activity {
 
     private static class Channel {
         final String name, url, group;
+        @Override public boolean equals(Object o) { return o instanceof Channel && ((Channel) o).url.equals(url); }
+        @Override public int hashCode() { return url.hashCode(); }
         Channel(String name, String url, String group) {
             this.name = name;
             this.url = url;
@@ -133,6 +135,7 @@ public class MainActivity extends Activity {
         applySavedThemeColors();
         buildScreen();
         loadSavedSettings();
+        restoreSavedData();
     }
 
     private void applySavedThemeColors() {
@@ -212,7 +215,7 @@ public class MainActivity extends Activity {
         pageParams.topMargin = dp(6);
         root.addView(pageContainer, pageParams);
 
-        LinearLayout nav = new LinearLayout(this);
+        nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(0, dp(5), 0, 0);
@@ -423,6 +426,9 @@ public class MainActivity extends Activity {
         playerView = new PlayerView(this);
         playerView.setPlayer(player);
         playerView.setUseController(true);
+        playerView.setFullscreenButtonClickListener(isFs -> {
+            if (fullScreen) exitFullScreen(); else enterFullScreen();
+        });
         playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         playerView.setBackgroundColor(Color.BLACK);
         playerPanel.addView(playerView, new LinearLayout.LayoutParams(
@@ -438,6 +444,7 @@ public class MainActivity extends Activity {
         playlistUrl = edit("Paste M3U / M3U8 playlist URL", InputType.TYPE_TEXT_VARIATION_URI);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        playlistUrl.setText(getPreferences().getString("m3u_url", ""));
         row.addView(playlistUrl, new LinearLayout.LayoutParams(0, dp(48), 1));
         Button load = button("LOAD");
         load.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
@@ -522,6 +529,69 @@ public class MainActivity extends Activity {
     private void loadSavedSettings() {
         SharedPreferences p = getPreferences();
         if (p.contains("m3u_url") && playlistUrl != null) playlistUrl.setText(p.getString("m3u_url", ""));
+    }
+
+    private void saveFavorites() {
+        try {
+            JSONArray a = new JSONArray();
+            for (Channel c : favorites) {
+                JSONObject o = new JSONObject();
+                o.put("n", c.name); o.put("u", c.url); o.put("g", c.group);
+                a.put(o);
+            }
+            getPreferences().edit().putString("fav_json", a.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private void saveChannelsCache() {
+        final ArrayList<Channel> snapshot = new ArrayList<>(channels);
+        executor.execute(() -> {
+            try {
+                JSONArray a = new JSONArray();
+                for (Channel c : snapshot) {
+                    JSONObject o = new JSONObject();
+                    o.put("n", c.name); o.put("u", c.url); o.put("g", c.group);
+                    a.put(o);
+                }
+                try (java.io.FileOutputStream out = openFileOutput("channels_cache.json", MODE_PRIVATE)) {
+                    out.write(a.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
+    private ArrayList<Channel> readChannelsCache() {
+        ArrayList<Channel> loaded = new ArrayList<>();
+        try (InputStream in = openFileInput("channels_cache.json")) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            JSONArray a = new JSONArray(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                loaded.add(new Channel(o.getString("n"), o.getString("u"), o.optString("g", "Other")));
+            }
+        } catch (Exception ignored) { }
+        return loaded;
+    }
+
+    private void restoreSavedData() {
+        try {
+            String fav = getPreferences().getString("fav_json", null);
+            if (fav != null) {
+                JSONArray a = new JSONArray(fav);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.getJSONObject(i);
+                    favorites.add(new Channel(o.getString("n"), o.getString("u"), o.optString("g", "Other")));
+                }
+            }
+        } catch (Exception ignored) { }
+        ArrayList<Channel> cached = readChannelsCache();
+        if (!cached.isEmpty()) {
+            applyChannels(cached, "saved playlist");
+            showPage("live");
+        }
     }
 
     private void setStatus(String message) {
@@ -679,6 +749,7 @@ public class MainActivity extends Activity {
         if (groupSpinner != null) groupSpinner.setAdapter(adapter);
         refreshChannels();
         setStatus(loaded.size() + " channels loaded from " + source + ".");
+        if (!"saved playlist".equals(source)) saveChannelsCache();
         if (loaded.isEmpty()) setStatus("No channels found. Check your playlist/provider.");
     }
 
@@ -708,6 +779,7 @@ public class MainActivity extends Activity {
             star.setOnClickListener(v -> {
                 if (favorites.contains(selected)) favorites.remove(selected);
                 else favorites.add(selected);
+                saveFavorites();
                 refreshChannels();
             });
             row.setFocusable(true);
@@ -760,6 +832,8 @@ public class MainActivity extends Activity {
         if (fullScreen) return;
         fullScreen = true;
         topPanel.setVisibility(View.GONE);
+        nav.setVisibility(View.GONE);
+        ((LinearLayout.LayoutParams) pageContainer.getLayoutParams()).topMargin = 0;
         leftPanel.setVisibility(View.GONE);
         nowPlaying.setVisibility(View.GONE);
         playerFooter.setVisibility(View.GONE);
@@ -791,6 +865,8 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         root.setPadding(dp(12), dp(8), dp(12), dp(8));
         topPanel.setVisibility(View.VISIBLE);
+        nav.setVisibility(View.VISIBLE);
+        ((LinearLayout.LayoutParams) pageContainer.getLayoutParams()).topMargin = dp(6);
         leftPanel.setVisibility(View.VISIBLE);
         nowPlaying.setVisibility(View.VISIBLE);
         playerFooter.setVisibility(View.VISIBLE);
