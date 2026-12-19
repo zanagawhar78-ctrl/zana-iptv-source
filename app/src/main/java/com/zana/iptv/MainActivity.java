@@ -722,16 +722,34 @@ public class MainActivity extends Activity {
         }
     }
 
+
     private void play(Channel channel) {
         retryCount = 0;
+        nowPlaying.setText("LOADING: " + channel.name);
+
+        Toast.makeText(this, "Channel selected: " + channel.name,
+                Toast.LENGTH_SHORT).show();
+
         try {
+            if (player == null) {
+                throw new IllegalStateException("Player is not initialized");
+            }
+
+            player.stop();
             player.setMediaItem(MediaItem.fromUri(channel.url));
             player.prepare();
             player.play();
+
             nowPlaying.setText("NOW PLAYING: " + channel.name);
-            setStatus("Playing: " + channel.name);
+
         } catch (Exception e) {
-            setStatus("Could not play this channel.");
+            String error = e.getClass().getSimpleName()
+                    + ": " + e.getMessage();
+
+            nowPlaying.setText("PLAYBACK ERROR: " + error);
+
+            Toast.makeText(this, "Playback error: " + error,
+                    Toast.LENGTH_LONG).show();
         }
     }
 
