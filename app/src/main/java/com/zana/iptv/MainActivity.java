@@ -249,6 +249,10 @@ public class MainActivity extends Activity {
     private void showPage(String page) {
         pageContainer.removeAllViews();
         if (page.equals("home")) {
+            buildHomePage();
+            return;
+        }
+        if (page.equals("home_old")) {
             LinearLayout hero = new LinearLayout(this);
             hero.setOrientation(LinearLayout.VERTICAL);
             hero.setGravity(Gravity.CENTER);
@@ -304,6 +308,136 @@ public class MainActivity extends Activity {
     }
 
 
+
+    private android.graphics.drawable.GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private android.graphics.drawable.StateListDrawable focusBg(android.graphics.drawable.Drawable normal, int radiusDp) {
+        android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
+        sl.addState(new int[]{android.R.attr.state_focused}, rounded(Color.argb(70, 214, 173, 69), GOLD, radiusDp));
+        sl.addState(new int[]{android.R.attr.state_pressed}, rounded(Color.argb(100, 214, 173, 69), GOLD, radiusDp));
+        sl.addState(new int[]{}, normal);
+        return sl;
+    }
+
+    private LinearLayout.LayoutParams menuLp() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+        p.bottomMargin = dp(3);
+        return p;
+    }
+
+    private View menuItem(String label, boolean active, Runnable action) {
+        TextView t = text(label, 12, active ? Color.BLACK : TEXT);
+        t.setPadding(dp(10), 0, dp(8), 0);
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setBackground(active ? rounded(GOLD, 0, 8) : focusBg(rounded(Color.TRANSPARENT, 0, 8), 8));
+        t.setOnClickListener(v -> action.run());
+        return t;
+    }
+
+    private void addHomeTile(LinearLayout row, String icon, String label, Runnable action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setBackground(focusBg(rounded(PANEL, Color.argb(110, 214, 173, 69), 14), 14));
+        TextView i = text(icon, 36, GOLD);
+        i.setGravity(Gravity.CENTER);
+        tile.addView(i, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView l = text(label, 14, TEXT);
+        l.setGravity(Gravity.CENTER);
+        l.setTypeface(null, Typeface.BOLD);
+        tile.addView(l, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tile.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = dp(4);
+        lp.rightMargin = dp(4);
+        row.addView(tile, lp);
+    }
+
+    private void goSearch(String query) {
+        favoriteMode = false;
+        showPage("live");
+        if (searchBox != null) searchBox.setText(query);
+    }
+
+    private void buildHomePage() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        pageContainer.addView(wrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.addView(main, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        final EditText search = edit("Search across Live TV, Movies and Series...", InputType.TYPE_CLASS_TEXT);
+        search.setBackground(rounded(PANEL, GOLD, 18));
+        search.setPadding(dp(16), 0, dp(16), 0);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setOnEditorActionListener((v, actionId, event) -> {
+            goSearch(search.getText().toString().trim());
+            return true;
+        });
+
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(dp(6), dp(6), dp(6), dp(6));
+        menu.setBackground(rounded(PANEL, Color.argb(110, 214, 173, 69), 12));
+        main.addView(menu, new LinearLayout.LayoutParams(dp(125), ViewGroup.LayoutParams.WRAP_CONTENT));
+        menu.addView(menuItem("🏠  Home", true, () -> showPage("home")), menuLp());
+        menu.addView(menuItem("📥  Import", false, () -> showPage("add")), menuLp());
+        menu.addView(menuItem("🔍  Search", false, () -> search.requestFocus()), menuLp());
+        menu.addView(menuItem("⚙  Settings", false, () -> showPage("settings")), menuLp());
+        menu.addView(menuItem("ℹ  About", false, () -> new android.app.AlertDialog.Builder(this)
+                .setTitle("ZANA IPTV")
+                .setMessage("Version 1.0  -  Live TV, Movies and Series")
+                .setPositiveButton("OK", null).show()), menuLp());
+        menu.addView(menuItem("🚪  Exit", false, () -> finish()), menuLp());
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        rp.leftMargin = dp(8);
+        main.addView(right, rp);
+        right.addView(search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
+        tp.topMargin = dp(10);
+        right.addView(tiles, tp);
+        addHomeTile(tiles, "📺", "Live TV", () -> { favoriteMode = false; showPage("live"); });
+        addHomeTile(tiles, "🎬", "Movies", () -> showPage("movies"));
+        addHomeTile(tiles, "🎞", "Series", () -> showPage("series"));
+        addHomeTile(tiles, "⭐", "Favorites", () -> { favoriteMode = true; showPage("live"); });
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(12), 0, dp(12), 0);
+        footer.setBackground(rounded(PANEL, Color.argb(110, 214, 173, 69), 10));
+        TextView brand = text("📺  ZANA IPTV   |   Enjoy Your Entertainment", 12, GOLD);
+        footer.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        TextView set = text("⚙  Settings", 12, TEXT);
+        set.setFocusable(true);
+        set.setClickable(true);
+        set.setOnClickListener(v -> showPage("settings"));
+        footer.addView(set, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+        fp.topMargin = dp(6);
+        wrap.addView(footer, fp);
+    }
 
     private void buildSettingsPage() {
         TextView heading = text("SETTINGS  /  ڕێکخستنەکان", 23, GOLD);
@@ -393,7 +527,7 @@ public class MainActivity extends Activity {
                 android.R.layout.simple_spinner_item, groups);
         groupAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         groupSpinner.setAdapter(groupAdapter);
-        Button favoritesButton = button("☆  FAVORITES");
+        Button favoritesButton = button(favoriteMode ? "★  ALL CHANNELS" : "☆  FAVORITES");
         leftPanel.addView(favoritesButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
         favoritesButton.setOnClickListener(v -> {
             favoriteMode = !favoriteMode;
@@ -588,7 +722,6 @@ public class MainActivity extends Activity {
         ArrayList<Channel> cached = readChannelsCache();
         if (!cached.isEmpty()) {
             applyChannels(cached, "saved playlist");
-            showPage("live");
         }
     }
 
